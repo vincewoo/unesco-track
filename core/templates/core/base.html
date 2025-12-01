@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>UNESCO Tracker</title>
+    <!-- Bootstrap CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <style>
+        #map { height: 60vh; width: 100%; }
+        .site-card { margin-bottom: 10px; cursor: pointer; }
+        .visited-marker { filter: hue-rotate(240deg); } /* Shifts blue to greenish/yellowish depending on base */
+        /* Actually hue-rotate on standard blue marker:
+           Blue is ~240deg.
+           Green is ~120deg. So -120 or +240.
+           Gold/Orange is ~45deg. So +165 or -195.
+        */
+        img.marker-visited { filter: hue-rotate(150deg) brightness(0.9); } /* Green-ish */
+        img.marker-want { filter: hue-rotate(40deg) brightness(1.2); } /* Purple/Pink-ish or custom */
+
+        /* Better approach for colors is using CSS filter on the marker images */
+        .huechange-visited { filter: hue-rotate(140deg); } /* Blue(240) + 140 = 380 -> 20 (Red/Orange)? No wait. */
+        /* Blue is 240. Green is 120. Diff is -120. */
+        .huechange-green { filter: hue-rotate(-120deg); }
+        /* Gold is 50. Diff is -190. */
+        .huechange-gold { filter: hue-rotate(-190deg); }
+    </style>
+    {% block extra_css %}{% endblock %}
+</head>
+<body>
+    <nav class="navbar navbar-expand-lg navbar-dark bg-dark">
+        <div class="container-fluid">
+            <a class="navbar-brand" href="/">UNESCO Tracker</a>
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+            <div class="collapse navbar-collapse" id="navbarNav">
+                <ul class="navbar-nav ms-auto">
+                    {% if user.is_authenticated %}
+                        <li class="nav-item">
+                            <span class="nav-link">Welcome, {{ user.username }}</span>
+                        </li>
+                        <li class="nav-item">
+                             <form action="{% url 'logout' %}" method="post" class="d-inline">
+                                {% csrf_token %}
+                                <button type="submit" class="nav-link btn btn-link" style="text-decoration: none;">Logout</button>
+                            </form>
+                        </li>
+                    {% else %}
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'login' %}">Login</a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'signup' %}">Sign Up</a>
+                        </li>
+                    {% endif %}
+                </ul>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container-fluid mt-3">
+        {% block content %}{% endblock %}
+    </div>
+
+    <!-- Bootstrap JS -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    {% block extra_js %}{% endblock %}
+</body>
+</html>
