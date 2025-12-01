@@ -1,0 +1,280 @@
+{% extends "core/base.html" %}
+
+{% block content %}
+<div class="row">
+    <!-- Map Column -->
+    <div class="col-md-8">
+        <div id="map"></div>
+        <div class="mt-3" id="metrics-container" style="display: none;">
+            <h4>Your Travel Metrics</h4>
+            <div class="row">
+                <div class="col-md-4">
+                    <div class="card text-center">
+                        <div class="card-body">
+                            <h5 class="card-title">Total Visited</h5>
+                            <p class="card-text display-4" id="total-visited">0</p>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="card">
+                        <div class="card-header">Top Countries</div>
+                        <ul class="list-group list-group-flush" id="country-list"></ul>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="card">
+                        <div class="card-header">By Region</div>
+                        <ul class="list-group list-group-flush" id="region-list"></ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Sidebar / List Column -->
+    <div class="col-md-4">
+        <!-- Search -->
+        <div class="input-group mb-2">
+            <span class="input-group-text">Search</span>
+            <input type="text" id="search-input" class="form-control" placeholder="Name or Country...">
+        </div>
+
+        <!-- Country Filter -->
+        <div class="input-group mb-2">
+             <label class="input-group-text" for="country-filter">Filter Country</label>
+             <select class="form-select" id="country-filter">
+                 <option value="all" selected>All Countries</option>
+                 {% for country in countries %}
+                    <option value="{{ country }}">{{ country }}</option>
+                 {% endfor %}
+             </select>
+        </div>
+
+        <!-- Status Filter -->
+        <div class="btn-group w-100 mb-3" role="group">
+            <input type="radio" class="btn-check" name="filter-status" id="filter-all" value="all" checked>
+            <label class="btn btn-outline-secondary" for="filter-all">All</label>
+
+            <input type="radio" class="btn-check" name="filter-status" id="filter-visited" value="visited">
+            <label class="btn btn-outline-success" for="filter-visited">Visited</label>
+
+            <input type="radio" class="btn-check" name="filter-status" id="filter-want" value="want_to_visit">
+            <label class="btn btn-outline-primary" for="filter-want">Want to Go</label>
+        </div>
+
+        <div id="site-list" style="height: 80vh; overflow-y: auto;">
+            <!-- Site cards will be injected here -->
+        </div>
+    </div>
+</div>
+
+<!-- Leaflet JS -->
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+    let map;
+    let allSites = [];
+    let markers = {};
+    const isAuthenticated = {{ user.is_authenticated|yesno:"true,false" }};
+
+    document.addEventListener('DOMContentLoaded', function() {
+        initMap();
+
+        // Disable filters initially
+        document.getElementById('search-input').disabled = true;
+        document.getElementById('country-filter').disabled = true;
+
+        fetchSites();
+        if (isAuthenticated) {
+            fetchMetrics();
+            document.getElementById('metrics-container').style.display = 'block';
+        }
+
+        document.getElementById('search-input').addEventListener('input', filterSites);
+        document.getElementById('country-filter').addEventListener('change', filterSites);
+        document.querySelectorAll('input[name="filter-status"]').forEach(el => {
+            el.addEventListener('change', filterSites);
+        });
+    });
+
+    function initMap() {
+        map = L.map('map').setView([20, 0], 2);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '© OpenStreetMap contributors'
+        }).addTo(map);
+    }
+
+    function fetchSites() {
+        fetch('/api/sites/')
+            .then(response => response.json())
+            .then(data => {
+                allSites = data.sites;
+                renderSites(allSites);
+                // Enable filters
+                document.getElementById('search-input').disabled = false;
+                document.getElementById('country-filter').disabled = false;
+            });
+    }
+
+    function renderSites(sites) {
+        // Clear list
+        const listContainer = document.getElementById('site-list');
+        listContainer.innerHTML = '';
+
+        // Clear markers
+        for (let id in markers) {
+            map.removeLayer(markers[id]);
+        }
+        markers = {};
+
+        sites.forEach(site => {
+            // Determine Marker Class for Color
+            let className = '';
+            if (site.status === 'visited') className = 'huechange-green';
+            if (site.status === 'want_to_visit') className = 'huechange-gold';
+
+            // Create custom icon to apply CSS class
+            const customIcon = L.divIcon({
+                className: 'custom-div-icon',
+                html: `<img src="https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png" class="${className}" style="width: 25px; height: 41px;">`,
+                iconSize: [25, 41],
+                iconAnchor: [12, 41],
+                popupAnchor: [1, -34],
+                shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
+                shadowSize: [41, 41]
+            });
+
+            // Add Marker
+            const marker = L.marker([site.lat, site.lng], {icon: customIcon}).addTo(map);
+
+            // Add tooltip/popup
+            marker.bindPopup(`<b>${site.name}</b><br>${site.country}<br>
+                ${getButtonsHtml(site)}
+            `);
+
+            markers[site.id] = marker;
+
+            // Add to List
+            const card = document.createElement('div');
+            card.className = `card site-card ${site.status ? 'border-' + (site.status==='visited'?'success':'primary') : ''}`;
+            card.innerHTML = `
+                <div class="card-body">
+                    <h6 class="card-title">${site.name}</h6>
+                    <p class="card-text small text-muted">${site.country}</p>
+                    ${getButtonsHtml(site)}
+                </div>
+            `;
+            // Pan to map on click
+            card.addEventListener('click', (e) => {
+                if(e.target.tagName !== 'BUTTON') {
+                    map.flyTo([site.lat, site.lng], 8);
+                    marker.openPopup();
+                }
+            });
+            listContainer.appendChild(card);
+        });
+    }
+
+    function getButtonsHtml(site) {
+        if (!isAuthenticated) return '<small><a href="/accounts/login/">Login to track</a></small>';
+
+        const isVisited = site.status === 'visited';
+        const isWant = site.status === 'want_to_visit';
+
+        return `
+            <div class="btn-group btn-group-sm" role="group">
+                <button type="button" class="btn btn-outline-success ${isVisited ? 'active' : ''}"
+                    onclick="updateStatus(${site.id}, '${isVisited ? '' : 'visited'}')">Visited</button>
+                <button type="button" class="btn btn-outline-primary ${isWant ? 'active' : ''}"
+                    onclick="updateStatus(${site.id}, '${isWant ? '' : 'want_to_visit'}')">Want</button>
+            </div>
+        `;
+    }
+
+    window.updateStatus = function(siteId, newStatus) {
+        fetch(`/api/sites/${siteId}/status/`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRFToken': getCookie('csrftoken')
+            },
+            body: JSON.stringify({ status: newStatus })
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                // Update local state
+                const site = allSites.find(s => s.id === siteId);
+                if (site) {
+                    site.status = data.status; // 'visited', 'want_to_visit', or null
+                    filterSites(); // Re-render to update map color and list status
+                    fetchMetrics(); // Update metrics
+                }
+            }
+        });
+    }
+
+    function filterSites(event) {
+        const searchQuery = document.getElementById('search-input').value.toLowerCase();
+        const countryFilter = document.getElementById('country-filter').value;
+        const statusFilter = document.querySelector('input[name="filter-status"]:checked').value;
+
+        const filtered = allSites.filter(site => {
+            const matchesSearch = site.name.toLowerCase().includes(searchQuery) || site.country.toLowerCase().includes(searchQuery);
+            const matchesCountry = countryFilter === 'all' || site.country === countryFilter;
+            const matchesStatus = statusFilter === 'all' ||
+                                  (statusFilter === 'visited' && site.status === 'visited') ||
+                                  (statusFilter === 'want_to_visit' && site.status === 'want_to_visit');
+            return matchesSearch && matchesCountry && matchesStatus;
+        });
+
+        renderSites(filtered);
+
+        // Zoom to bounds if country filter changed and has results
+        if (event && event.target && event.target.id === 'country-filter' && countryFilter !== 'all' && filtered.length > 0) {
+             const bounds = L.latLngBounds(filtered.map(s => [s.lat, s.lng]));
+             map.fitBounds(bounds, { padding: [50, 50] });
+        }
+    }
+
+    function fetchMetrics() {
+        fetch('/api/metrics/')
+        .then(r => r.json())
+        .then(data => {
+            document.getElementById('total-visited').innerText = data.total_visited;
+
+            const countryList = document.getElementById('country-list');
+            countryList.innerHTML = data.by_country.slice(0, 5).map(c =>
+                `<li class="list-group-item d-flex justify-content-between align-items-center">
+                    ${c.site__country}
+                    <span class="badge bg-primary rounded-pill">${c.count}</span>
+                </li>`
+            ).join('');
+
+            const regionList = document.getElementById('region-list');
+            regionList.innerHTML = data.by_region.map(r =>
+                `<li class="list-group-item d-flex justify-content-between align-items-center">
+                    ${r.site__region}
+                    <span class="badge bg-secondary rounded-pill">${r.count}</span>
+                </li>`
+            ).join('');
+        });
+    }
+
+    // Helper to get CSRF token
+    function getCookie(name) {
+        let cookieValue = null;
+        if (document.cookie && document.cookie !== '') {
+            const cookies = document.cookie.split(';');
+            for (let i = 0; i < cookies.length; i++) {
+                const cookie = cookies[i].trim();
+                if (cookie.substring(0, name.length + 1) === (name + '=')) {
+                    cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                    break;
+                }
+            }
+        }
+        return cookieValue;
+    }
+</script>
+{% endblock %}
